@@ -1,0 +1,264 @@
+//// ------------------------------------------------------
+//// THIS FILE WAS AUTOMATICALLY GENERATED (DO NOT MODIFY)
+//// ------------------------------------------------------
+
+Table users {
+  id String [pk]
+  name String [not null]
+  email String [unique, not null]
+  password String [not null]
+  role Role [not null, default: 'STUDENT']
+  profileImage String
+  isActive Boolean [not null, default: true]
+  createdAt DateTime [default: `now()`, not null]
+  updatedAt DateTime [not null]
+  tutorProfile tutor_profiles
+  wallet wallets
+  googleAccount google_accounts
+  studentBookings bookings [not null]
+  tutorBookings bookings [not null]
+  cancelledBookings bookings [not null]
+  reviewsWritten reviews [not null]
+  reviewsReceived reviews [not null]
+  reviewsDeleted reviews [not null]
+  notifications notifications [not null]
+  pushSubscriptions push_subscriptions [not null]
+  createdWalletTransactions wallet_transactions [not null]
+}
+
+Table tutor_profiles {
+  id String [pk]
+  userId String [unique, not null]
+  bio String
+  hourlyRateCoins Int [not null]
+  isVerified Boolean [not null, default: false]
+  createdAt DateTime [default: `now()`, not null]
+  updatedAt DateTime [not null]
+  user users [not null]
+  subjects tutor_subjects [not null]
+  availabilities tutor_availabilities [not null]
+}
+
+Table subjects {
+  id String [pk]
+  name String [unique, not null]
+  description String
+  createdAt DateTime [default: `now()`, not null]
+  tutors tutor_subjects [not null]
+  bookings bookings [not null]
+}
+
+Table tutor_subjects {
+  id String [pk]
+  tutorId String [not null]
+  subjectId String [not null]
+  createdAt DateTime [default: `now()`, not null]
+  tutor tutor_profiles [not null]
+  subject subjects [not null]
+
+  indexes {
+    (tutorId, subjectId) [unique]
+  }
+}
+
+Table tutor_availabilities {
+  id String [pk]
+  tutorId String [not null]
+  dayOfWeek Int [not null]
+  startTime DateTime [not null]
+  endTime DateTime [not null]
+  timezone String [not null, default: 'Asia/Dhaka']
+  isActive Boolean [not null, default: true]
+  createdAt DateTime [default: `now()`, not null]
+  updatedAt DateTime [not null]
+  tutor tutor_profiles [not null]
+}
+
+Table wallets {
+  id String [pk]
+  userId String [unique, not null]
+  availableCoins BigInt [not null, default: 0]
+  heldCoins BigInt [not null, default: 0]
+  createdAt DateTime [default: `now()`, not null]
+  updatedAt DateTime [not null]
+  user users [not null]
+  transactions wallet_transactions [not null]
+}
+
+Table bookings {
+  id String [pk]
+  studentId String [not null]
+  tutorId String [not null]
+  subjectId String
+  startsAt DateTime [not null]
+  endsAt DateTime [not null]
+  durationMinutes Int [not null]
+  hourlyRateCoins Int [not null]
+  totalCoins BigInt [not null]
+  status BookingStatus [not null, default: 'PENDING']
+  meetingUrl String
+  googleEventId String
+  requestedAt DateTime [default: `now()`, not null]
+  respondedAt DateTime
+  completedAt DateTime
+  cancelledBy String
+  cancellationReason String
+  createdAt DateTime [default: `now()`, not null]
+  updatedAt DateTime [not null]
+  student users [not null]
+  tutor users [not null]
+  subject subjects
+  canceller users
+  review reviews
+  walletTransactions wallet_transactions [not null]
+
+  indexes {
+    (id, studentId, tutorId) [unique]
+  }
+}
+
+Table wallet_transactions {
+  id String [pk]
+  walletId String [not null]
+  bookingId String
+  type WalletTransactionType [not null]
+  availableDelta BigInt [not null]
+  heldDelta BigInt [not null]
+  idempotencyKey String [unique, not null]
+  note String
+  createdBy String
+  createdAt DateTime [default: `now()`, not null]
+  wallet wallets [not null]
+  booking bookings
+  creator users
+}
+
+Table reviews {
+  id String [pk]
+  bookingId String [unique, not null]
+  studentId String [not null]
+  tutorId String [not null]
+  rating Int [not null]
+  comment String
+  deletedAt DateTime
+  deletedBy String
+  createdAt DateTime [default: `now()`, not null]
+  updatedAt DateTime [not null]
+  booking bookings [not null]
+  student users [not null]
+  tutor users [not null]
+  deleter users
+
+  indexes {
+    (bookingId, studentId, tutorId) [unique]
+    (studentId, tutorId) [unique]
+  }
+}
+
+Table notifications {
+  id String [pk]
+  userId String [not null]
+  type NotificationType [not null]
+  title String [not null]
+  body String [not null]
+  data Json
+  readAt DateTime
+  createdAt DateTime [default: `now()`, not null]
+  user users [not null]
+}
+
+Table push_subscriptions {
+  id String [pk]
+  userId String [not null]
+  endpoint String [unique, not null]
+  p256dh String [not null]
+  auth String [not null]
+  createdAt DateTime [default: `now()`, not null]
+  updatedAt DateTime [not null]
+  user users [not null]
+}
+
+Table google_accounts {
+  id String [pk]
+  userId String [unique, not null]
+  googleEmail String [not null]
+  refreshTokenEncrypted String [not null]
+  scopes String[] [not null]
+  connectedAt DateTime [default: `now()`, not null]
+  updatedAt DateTime [not null]
+  user users [not null]
+}
+
+Enum Role {
+  STUDENT
+  TUTOR
+  ADMIN
+}
+
+Enum BookingStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  CANCELLED
+  COMPLETED
+}
+
+Enum WalletTransactionType {
+  BOOKING_HOLD
+  BOOKING_RELEASE
+  BOOKING_CAPTURE
+  TUTOR_EARNING
+  ADMIN_CREDIT
+  ADMIN_DEBIT
+}
+
+Enum NotificationType {
+  BOOKING_REQUESTED
+  BOOKING_ACCEPTED
+  BOOKING_REJECTED
+  BOOKING_CANCELLED
+  BOOKING_COMPLETED
+  REVIEW_RECEIVED
+  WALLET_CREDITED
+  WALLET_DEBITED
+  TUTOR_VERIFIED
+  SYSTEM
+}
+
+Ref: tutor_profiles.userId - users.id [delete: Cascade]
+
+Ref: tutor_subjects.tutorId > tutor_profiles.id [delete: Cascade]
+
+Ref: tutor_subjects.subjectId > subjects.id [delete: Cascade]
+
+Ref: tutor_availabilities.tutorId > tutor_profiles.id [delete: Cascade]
+
+Ref: wallets.userId - users.id [delete: Restrict]
+
+Ref: bookings.studentId > users.id [delete: Restrict]
+
+Ref: bookings.tutorId > users.id [delete: Restrict]
+
+Ref: bookings.subjectId > subjects.id [delete: Set Null]
+
+Ref: bookings.cancelledBy > users.id [delete: Restrict]
+
+Ref: wallet_transactions.walletId > wallets.id [delete: Restrict]
+
+Ref: wallet_transactions.bookingId > bookings.id [delete: Restrict]
+
+Ref: wallet_transactions.createdBy > users.id [delete: Restrict]
+
+Ref: reviews.(bookingId, studentId, tutorId) - bookings.(id, studentId, tutorId) [delete: Restrict]
+
+Ref: reviews.studentId > users.id [delete: Restrict]
+
+Ref: reviews.tutorId > users.id [delete: Restrict]
+
+Ref: reviews.deletedBy > users.id [delete: Restrict]
+
+Ref: notifications.userId > users.id [delete: Cascade]
+
+Ref: push_subscriptions.userId > users.id [delete: Cascade]
+
+Ref: google_accounts.userId - users.id [delete: Cascade]

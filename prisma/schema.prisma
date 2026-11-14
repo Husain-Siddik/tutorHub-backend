@@ -11,21 +11,346 @@ datasource db {
   provider = "postgresql"
 }
 
+// ================================
+// ENUMS
+// ================================
+
 enum Role {
   STUDENT
   TUTOR
   ADMIN
+
+  @@map("user_role")
 }
 
+enum BookingStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  CANCELLED
+  COMPLETED
+
+  @@map("booking_status")
+}
+
+enum WalletTransactionType {
+  BOOKING_HOLD
+  BOOKING_RELEASE
+  BOOKING_CAPTURE
+  TUTOR_EARNING
+  ADMIN_CREDIT
+  ADMIN_DEBIT
+
+  @@map("wallet_txn_type")
+}
+
+enum NotificationType {
+  BOOKING_REQUESTED
+  BOOKING_ACCEPTED
+  BOOKING_REJECTED
+  BOOKING_CANCELLED
+  BOOKING_COMPLETED
+  REVIEW_RECEIVED
+  WALLET_CREDITED
+  WALLET_DEBITED
+  TUTOR_VERIFIED
+  SYSTEM
+
+  @@map("notification_type")
+}
+
+// ================================
+// 1. USERS
+// ================================
+
 model User {
-  id        String   @id @default(uuid()) @db.Uuid
-  name      String   @db.VarChar(100)
-  email     String   @unique @db.VarChar(150)
-  password  String
-  role      Role     @default(STUDENT)
-  isActive  Boolean  @default(true) @map("is_active")
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String   @db.VarChar(100)
+  email        String   @unique @db.VarChar(150)
+  password     String   @db.VarChar(255)
+  role         Role     @default(STUDENT)
+  profileImage String?  @map("profile_image") @db.Text
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tutorProfile  TutorProfile?
+  wallet        Wallet?
+  googleAccount GoogleAccount?
+
+  studentBookings   Booking[] @relation("StudentBookings")
+  tutorBookings     Booking[] @relation("TutorBookings")
+  cancelledBookings Booking[] @relation("BookingCancelledBy")
+
+  reviewsWritten  Review[] @relation("ReviewStudent")
+  reviewsReceived Review[] @relation("ReviewTutor")
+  reviewsDeleted  Review[] @relation("ReviewDeletedBy")
+
+  notifications     Notification[]
+  pushSubscriptions PushSubscription[]
+
+  createdWalletTransactions WalletTransaction[] @relation("WalletTxnCreatedBy")
 
   @@map("users")
+}
+
+// ================================
+// 2. TUTOR PROFILES
+// ================================
+
+model TutorProfile {
+  id              String   @id @default(uuid()) @db.Uuid
+  userId          String   @unique @map("user_id") @db.Uuid
+  bio             String?  @db.Text
+  hourlyRateCoins Int      @map("hourly_rate_coins")
+  isVerified      Boolean  @default(false) @map("is_verified")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user           User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subjects       TutorSubject[]
+  availabilities TutorAvailability[]
+
+  @@map("tutor_profiles")
+}
+
+// ================================
+// 3. SUBJECTS
+// ================================
+
+model Subject {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String   @unique @db.VarChar(100)
+  description String?  @db.Text
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tutors   TutorSubject[]
+  bookings Booking[]
+
+  @@map("subjects")
+}
+
+// ================================
+// 4. TUTOR SUBJECTS
+// ================================
+
+model TutorSubject {
+  id        String   @id @default(uuid()) @db.Uuid
+  tutorId   String   @map("tutor_id") @db.Uuid
+  subjectId String   @map("subject_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tutor   TutorProfile @relation(fields: [tutorId], references: [id], onDelete: Cascade)
+  subject Subject      @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([tutorId, subjectId])
+  @@index([subjectId], map: "idx_tutor_subjects_subject")
+  @@map("tutor_subjects")
+}
+
+// ================================
+// 5. TUTOR AVAILABILITIES
+// ================================
+
+model TutorAvailability {
+  id        String   @id @default(uuid()) @db.Uuid
+  tutorId   String   @map("tutor_id") @db.Uuid
+  dayOfWeek Int      @map("day_of_week") @db.SmallInt
+  startTime DateTime @map("start_time") @db.Time(0)
+  endTime   DateTime @map("end_time") @db.Time(0)
+  timezone  String   @default("Asia/Dhaka") @db.VarChar(50)
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tutor TutorProfile @relation(fields: [tutorId], references: [id], onDelete: Cascade)
+
+  @@map("tutor_availabilities")
+}
+
+// ================================
+// 6. WALLETS
+// ================================
+
+model Wallet {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @unique @map("user_id") @db.Uuid
+  availableCoins BigInt   @default(0) @map("available_coins")
+  heldCoins      BigInt   @default(0) @map("held_coins")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user         User                @relation(fields: [userId], references: [id], onDelete: Restrict)
+  transactions WalletTransaction[]
+
+  @@map("wallets")
+}
+
+// ================================
+// 7. BOOKINGS
+// ================================
+
+model Booking {
+  id        String  @id @default(uuid()) @db.Uuid
+  studentId String  @map("student_id") @db.Uuid
+  tutorId   String  @map("tutor_id") @db.Uuid
+  subjectId String? @map("subject_id") @db.Uuid
+
+  startsAt        DateTime @map("starts_at") @db.Timestamptz(6)
+  endsAt          DateTime @map("ends_at") @db.Timestamptz(6)
+  durationMinutes Int      @map("duration_minutes")
+  hourlyRateCoins Int      @map("hourly_rate_coins")
+  totalCoins      BigInt   @map("total_coins")
+
+  status BookingStatus @default(PENDING)
+
+  meetingUrl    String? @map("meeting_url") @db.Text
+  googleEventId String? @map("google_event_id") @db.VarChar(255)
+
+  requestedAt DateTime  @default(now()) @map("requested_at") @db.Timestamptz(6)
+  respondedAt DateTime? @map("responded_at") @db.Timestamptz(6)
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(6)
+
+  cancelledBy        String? @map("cancelled_by") @db.Uuid
+  cancellationReason String? @map("cancellation_reason") @db.Text
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  student User @relation("StudentBookings", fields: [studentId], references: [id], onDelete: Restrict)
+  tutor   User @relation("TutorBookings", fields: [tutorId], references: [id], onDelete: Restrict)
+
+  subject Subject? @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+
+  canceller User? @relation("BookingCancelledBy", fields: [cancelledBy], references: [id], onDelete: SetNull)
+
+  review             Review?
+  walletTransactions WalletTransaction[]
+
+  @@unique([id, studentId, tutorId], map: "uq_bookings_id_student_tutor")
+  @@index([tutorId, startsAt], map: "idx_bookings_tutor_starts")
+  @@index([studentId, status], map: "idx_bookings_student_status")
+  @@index([subjectId], map: "idx_bookings_subject")
+  @@map("bookings")
+}
+
+// ================================
+// 8. WALLET TRANSACTIONS
+// ================================
+
+model WalletTransaction {
+  id             String                @id @default(uuid()) @db.Uuid
+  walletId       String                @map("wallet_id") @db.Uuid
+  bookingId      String?               @map("booking_id") @db.Uuid
+  type           WalletTransactionType
+  availableDelta BigInt                @map("available_delta")
+  heldDelta      BigInt                @map("held_delta")
+  idempotencyKey String                @unique @map("idempotency_key") @db.VarChar(150)
+  note           String?               @db.Text
+  createdBy      String?               @map("created_by") @db.Uuid
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  wallet Wallet @relation(fields: [walletId], references: [id], onDelete: Restrict)
+
+  booking Booking? @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+
+  creator User? @relation("WalletTxnCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@index([walletId, createdAt], map: "idx_wallet_txn_wallet_created")
+  @@index([bookingId], map: "idx_wallet_txn_booking")
+  @@map("wallet_transactions")
+}
+
+// ================================
+// 9. REVIEWS
+// ================================
+
+model Review {
+  id        String @id @default(uuid()) @db.Uuid
+  bookingId String @unique @map("booking_id") @db.Uuid
+  studentId String @map("student_id") @db.Uuid
+  tutorId   String @map("tutor_id") @db.Uuid
+
+  rating  Int     @db.SmallInt
+  comment String? @db.Text
+
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+  deletedBy String?   @map("deleted_by") @db.Uuid
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  booking Booking @relation(fields: [bookingId, studentId, tutorId], references: [id, studentId, tutorId], onDelete: Restrict, onUpdate: Restrict)
+
+  student User @relation("ReviewStudent", fields: [studentId], references: [id], onDelete: Restrict)
+  tutor   User @relation("ReviewTutor", fields: [tutorId], references: [id], onDelete: Restrict)
+
+  deleter User? @relation("ReviewDeletedBy", fields: [deletedBy], references: [id], onDelete: SetNull)
+
+  @@unique([bookingId, studentId, tutorId])
+  @@unique([studentId, tutorId])
+  @@index([tutorId], map: "idx_reviews_tutor")
+  @@map("reviews")
+}
+
+// ================================
+// 10. NOTIFICATIONS
+// ================================
+
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @map("user_id") @db.Uuid
+  type      NotificationType
+  title     String           @db.VarChar(150)
+  body      String           @db.Text
+  data      Json?            @db.JsonB
+  readAt    DateTime?        @map("read_at") @db.Timestamptz(6)
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt], map: "idx_notifications_user_read")
+  @@map("notifications")
+}
+
+// ================================
+// 11. PUSH SUBSCRIPTIONS
+// ================================
+
+model PushSubscription {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  endpoint  String   @unique @db.Text
+  p256dh    String   @db.Text
+  auth      String   @db.Text
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "idx_push_subscriptions_user")
+  @@map("push_subscriptions")
+}
+
+// ================================
+// 12. GOOGLE ACCOUNTS
+// ================================
+
+model GoogleAccount {
+  id                    String   @id @default(uuid()) @db.Uuid
+  userId                String   @unique @map("user_id") @db.Uuid
+  googleEmail           String   @map("google_email") @db.VarChar(150)
+  refreshTokenEncrypted String   @map("refresh_token_encrypted") @db.Text
+  scopes                String[] @default([])
+  connectedAt           DateTime @default(now()) @map("connected_at") @db.Timestamptz(6)
+  updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("google_accounts")
+}
+
+generator dbml {
+  provider = "prisma-dbml-generator"
+  output   = "../database"
 }
