@@ -9,6 +9,7 @@ Table users {
   password String [not null]
   role Role [not null, default: 'STUDENT']
   profileImage String
+  profileImagePublicId String
   isActive Boolean [not null, default: true]
   createdAt DateTime [default: `now()`, not null]
   updatedAt DateTime [not null]
@@ -24,6 +25,8 @@ Table users {
   notifications notifications [not null]
   pushSubscriptions push_subscriptions [not null]
   createdWalletTransactions wallet_transactions [not null]
+  oauthStates oauth_states [not null]
+  refreshTokens refresh_tokens [not null]
 }
 
 Table tutor_profiles {
@@ -98,6 +101,7 @@ Table bookings {
   status BookingStatus [not null, default: 'PENDING']
   meetingUrl String
   googleEventId String
+  calendarSyncStatus CalendarSyncStatus
   requestedAt DateTime [default: `now()`, not null]
   respondedAt DateTime
   completedAt DateTime
@@ -111,6 +115,7 @@ Table bookings {
   canceller users
   review reviews
   walletTransactions wallet_transactions [not null]
+  googleCalendarJobs google_calendar_jobs [not null]
 
   indexes {
     (id, studentId, tutorId) [unique]
@@ -181,11 +186,54 @@ Table push_subscriptions {
 Table google_accounts {
   id String [pk]
   userId String [unique, not null]
+  googleSub String [unique, not null]
   googleEmail String [not null]
   refreshTokenEncrypted String [not null]
   scopes String[] [not null]
   connectedAt DateTime [default: `now()`, not null]
   updatedAt DateTime [not null]
+  user users [not null]
+}
+
+Table google_calendar_jobs {
+  id String [pk]
+  bookingId String [not null]
+  type CalendarJobType [not null]
+  status CalendarJobStatus [not null, default: 'PENDING']
+  attempts Int [not null, default: 0]
+  nextAttemptAt DateTime [default: `now()`, not null]
+  lockedAt DateTime
+  lastError String
+  idempotencyKey String [unique, not null]
+  createdAt DateTime [default: `now()`, not null]
+  updatedAt DateTime [not null]
+  booking bookings [not null]
+
+  indexes {
+    (bookingId, type) [unique]
+  }
+}
+
+Table oauth_states {
+  id String [pk]
+  userId String [not null]
+  stateHash String [unique, not null]
+  expiresAt DateTime [not null]
+  createdAt DateTime [default: `now()`, not null]
+  user users [not null]
+}
+
+Table refresh_tokens {
+  id String [pk]
+  userId String [not null]
+  tokenHash String [unique, not null]
+  family String [not null]
+  isRevoked Boolean [not null, default: false]
+  consumedAt DateTime
+  successorHash String
+  encryptedSuccessor String
+  expiresAt DateTime [not null]
+  createdAt DateTime [default: `now()`, not null]
   user users [not null]
 }
 
@@ -201,6 +249,7 @@ Enum BookingStatus {
   REJECTED
   CANCELLED
   COMPLETED
+  EXPIRED
 }
 
 Enum WalletTransactionType {
@@ -223,6 +272,26 @@ Enum NotificationType {
   WALLET_DEBITED
   TUTOR_VERIFIED
   SYSTEM
+}
+
+Enum CalendarSyncStatus {
+  PENDING
+  SYNCING
+  SYNCED
+  FAILED
+}
+
+Enum CalendarJobType {
+  CREATE_EVENT
+  UPDATE_EVENT
+  DELETE_EVENT
+}
+
+Enum CalendarJobStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
 }
 
 Ref: tutor_profiles.userId - users.id [delete: Cascade]
@@ -262,3 +331,9 @@ Ref: notifications.userId > users.id [delete: Cascade]
 Ref: push_subscriptions.userId > users.id [delete: Cascade]
 
 Ref: google_accounts.userId - users.id [delete: Cascade]
+
+Ref: google_calendar_jobs.bookingId > bookings.id [delete: Cascade]
+
+Ref: oauth_states.userId > users.id [delete: Cascade]
+
+Ref: refresh_tokens.userId > users.id [delete: Cascade]

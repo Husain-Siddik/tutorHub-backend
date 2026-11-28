@@ -1,9 +1,7 @@
-
 const { z } = require("zod");
 
 // Registration validation
 const registerSchema = z.object({
-
     name: z
         .string()
         .trim()
@@ -44,7 +42,17 @@ const loginSchema = z.object({
         .min(1, "Password is required"),
 });
 
+// Refresh token validation
+const refreshTokenSchema = z
+    .object({
+        refreshToken: z
+            .string({ invalid_type_error: "Refresh token must be a string" })
+            .min(1, "Refresh token is required"),
+    })
+    .strict();
+
 module.exports = {
     registerSchema,
     loginSchema,
+    refreshTokenSchema,
 };

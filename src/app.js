@@ -2,7 +2,18 @@
 const express = require("express");
 const cors = require("cors");
 const { ZodError } = require("zod");
+
 const authRoutes = require("./modules/auth/auth.route");
+const userRoutes = require("./modules/user/user.route");
+const tutorRoutes = require("./modules/tutor/tutor.route");
+const subjectRoutes = require("./modules/subject/subject.route");
+const bookingRoutes = require("./modules/booking/booking.route");
+const walletRoutes = require("./modules/wallet/wallet.route");
+const reviewRoutes = require("./modules/review/review.route");
+const notificationRoutes = require("./modules/notification/notification.route");
+const adminRoutes = require("./modules/admin/admin.route");
+const googleRoutes = require("./modules/google/google.route");
+
 
 const app = express();
 
@@ -22,9 +33,37 @@ app.get("/api/health", (req, res) => {
 app.use("/api/auth", authRoutes);
 
 
-// --------------------------------------Auth Routes---------------------------------------------------//
+// --------------------------------------user Routes---------------------------------------------------//
+
+app.use("/api/users", userRoutes);
 
 
+
+
+app.use("/api/tutors", tutorRoutes);
+
+
+
+
+app.use("/api/subjects", subjectRoutes);
+
+// --------------------------------------Booking Routes------------------------------------------------//
+app.use("/api/bookings", bookingRoutes);
+
+// --------------------------------------Wallet Routes-------------------------------------------------//
+app.use("/api/wallet", walletRoutes);
+
+// --------------------------------------Review Routes-------------------------------------------------//
+app.use("/api/reviews", reviewRoutes);
+
+// --------------------------------------Notification Routes-------------------------------------------//
+app.use("/api/notifications", notificationRoutes);
+
+// --------------------------------------Admin Routes--------------------------------------------------//
+app.use("/api/admin", adminRoutes);
+
+// --------------------------------------Google Routes-------------------------------------------------//
+app.use("/api/google", googleRoutes);
 
 //------------------------------------ Global Error Handler-----------------------------------------//
 app.use((error, req, res, next) => {
@@ -39,6 +78,14 @@ app.use((error, req, res, next) => {
             statusCode: error.statusCode || 500,
             path: req.originalUrl,
             method: req.method,
+        });
+    }
+
+    // Prisma Unique Constraint Error
+    if (error.code === "P2002") {
+        return res.status(409).json({
+            success: false,
+            message: "This record already exists",
         });
     }
 

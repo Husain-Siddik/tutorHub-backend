@@ -29,6 +29,7 @@ enum BookingStatus {
   REJECTED
   CANCELLED
   COMPLETED
+  EXPIRED
 
   @@map("booking_status")
 }
@@ -59,20 +60,47 @@ enum NotificationType {
   @@map("notification_type")
 }
 
+enum CalendarSyncStatus {
+  PENDING
+  SYNCING
+  SYNCED
+  FAILED
+
+  @@map("calendar_sync_status")
+}
+
+enum CalendarJobType {
+  CREATE_EVENT
+  UPDATE_EVENT
+  DELETE_EVENT
+
+  @@map("calendar_job_type")
+}
+
+enum CalendarJobStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+
+  @@map("calendar_job_status")
+}
+
 // ================================
 // 1. USERS
 // ================================
 
 model User {
-  id           String   @id @default(uuid()) @db.Uuid
-  name         String   @db.VarChar(100)
-  email        String   @unique @db.VarChar(150)
-  password     String   @db.VarChar(255)
-  role         Role     @default(STUDENT)
-  profileImage String?  @map("profile_image") @db.Text
-  isActive     Boolean  @default(true) @map("is_active")
-  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                   String   @id @default(uuid()) @db.Uuid
+  name                 String   @db.VarChar(100)
+  email                String   @unique @db.VarChar(150)
+  password             String   @db.VarChar(255)
+  role                 Role     @default(STUDENT)
+  profileImage         String?  @map("profile_image") @db.Text
+  profileImagePublicId String?  @map("profile_image_public_id") @db.Text
+  isActive             Boolean  @default(true) @map("is_active")
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   tutorProfile  TutorProfile?
   wallet        Wallet?
@@ -90,6 +118,8 @@ model User {
   pushSubscriptions PushSubscription[]
 
   createdWalletTransactions WalletTransaction[] @relation("WalletTxnCreatedBy")
+  oauthStates               OAuthState[]
+  refreshTokens             RefreshToken[]
 
   @@map("users")
 }
@@ -204,8 +234,9 @@ model Booking {
 
   status BookingStatus @default(PENDING)
 
-  meetingUrl    String? @map("meeting_url") @db.Text
-  googleEventId String? @map("google_event_id") @db.VarChar(255)
+  meetingUrl         String?             @map("meeting_url") @db.Text
+  googleEventId      String?             @map("google_event_id") @db.VarChar(255)
+  calendarSyncStatus CalendarSyncStatus? @map("calendar_sync_status")
 
   requestedAt DateTime  @default(now()) @map("requested_at") @db.Timestamptz(6)
   respondedAt DateTime? @map("responded_at") @db.Timestamptz(6)
@@ -226,6 +257,7 @@ model Booking {
 
   review             Review?
   walletTransactions WalletTransaction[]
+  googleCalendarJobs GoogleCalendarJob[]
 
   @@unique([id, studentId, tutorId], map: "uq_bookings_id_student_tutor")
   @@index([tutorId, startsAt], map: "idx_bookings_tutor_starts")
@@ -339,6 +371,7 @@ model PushSubscription {
 model GoogleAccount {
   id                    String   @id @default(uuid()) @db.Uuid
   userId                String   @unique @map("user_id") @db.Uuid
+  googleSub             String   @unique(map: "uq_google_accounts_google_sub") @map("google_sub") @db.VarChar(255)
   googleEmail           String   @map("google_email") @db.VarChar(150)
   refreshTokenEncrypted String   @map("refresh_token_encrypted") @db.Text
   scopes                String[] @default([])
@@ -348,6 +381,71 @@ model GoogleAccount {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("google_accounts")
+}
+
+// ================================
+// 13. GOOGLE CALENDAR JOBS
+// ================================
+
+model GoogleCalendarJob {
+  id             String            @id @default(uuid()) @db.Uuid
+  bookingId      String            @map("booking_id") @db.Uuid
+  type           CalendarJobType
+  status         CalendarJobStatus @default(PENDING)
+  attempts       Int               @default(0)
+  nextAttemptAt  DateTime          @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  lockedAt       DateTime?         @map("locked_at") @db.Timestamptz(6)
+  lastError      String?           @map("last_error") @db.Text
+  idempotencyKey String            @unique @map("idempotency_key") @db.VarChar(150)
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@unique([bookingId, type], map: "uq_calendar_jobs_booking_type")
+  @@index([status, nextAttemptAt], map: "idx_calendar_jobs_status_next_attempt")
+  @@map("google_calendar_jobs")
+}
+
+// ================================
+// 14. OAUTH STATES
+// ================================
+
+model OAuthState {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  stateHash String   @unique(map: "uq_oauth_states_state_hash") @map("state_hash") @db.VarChar(64)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt], map: "idx_oauth_states_expires_at")
+  @@map("oauth_states")
+}
+
+// ================================
+// 15. REFRESH TOKENS
+// ================================
+
+model RefreshToken {
+  id                 String    @id @default(uuid()) @db.Uuid
+  userId             String    @map("user_id") @db.Uuid
+  tokenHash          String    @unique(map: "uq_refresh_tokens_token_hash") @map("token_hash") @db.VarChar(64)
+  family             String    @map("family") @db.Uuid
+  isRevoked          Boolean   @default(false) @map("is_revoked")
+  consumedAt         DateTime? @map("consumed_at") @db.Timestamptz(6)
+  successorHash      String?   @map("successor_hash") @db.VarChar(64)
+  encryptedSuccessor String?   @map("encrypted_successor") @db.Text
+  expiresAt          DateTime  @map("expires_at") @db.Timestamptz(6)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "idx_refresh_tokens_user")
+  @@index([family], map: "idx_refresh_tokens_family")
+  @@index([successorHash], map: "idx_refresh_tokens_successor_hash")
+  @@map("refresh_tokens")
 }
 
 generator dbml {
